@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "plaincraft_integrated_gpu_opencl_compat",
+  "version": "${version}",
+  "name": "PlainCraft OpenCL GPU Selector",
+  "description": "Prefers the best discrete OpenCL GPU and falls back to an integrated GPU when no discrete GPU is available.",
+  "authors": ["Plain Craft"],
+  "environment": "*",
+  "mixins": ["plaincraft_integrated_gpu_opencl_compat.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "1.21.1",
+    "java": ">=25",
+    "c2me-opts-accel-opencl": "*"
+  },
+  "breaks": {
+    "plaincraft_legacy_gpu_compat": "*"
+  }
+}

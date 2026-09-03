@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "local.plaincraft.integratedgpu.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "C2MEOpenCLConfigMixin",
+    "OpenCLBlocklistsMixin",
+    "OpenCLDeviceSelectionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
