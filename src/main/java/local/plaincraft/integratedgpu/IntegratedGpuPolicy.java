@@ -2,7 +2,6 @@ package local.plaincraft.integratedgpu;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -28,7 +27,11 @@ public final class IntegratedGpuPolicy {
     }
 
     public static Set<?> filterBlocklistReasons(Set<?> reasons) {
-        if (reasons == null || reasons.isEmpty()) {
+        return filterBlocklistReasons(reasons, OpenCLPolicy.CURRENT.mode());
+    }
+
+    static Set<?> filterBlocklistReasons(Set<?> reasons, OpenCLPolicy.Mode mode) {
+        if (reasons == null || reasons.isEmpty() || mode == OpenCLPolicy.Mode.AUTO || mode == OpenCLPolicy.Mode.CPU) {
             return reasons;
         }
 
@@ -51,70 +54,38 @@ public final class IntegratedGpuPolicy {
             return devices;
         }
 
-        try {
-            List<DeviceEntry> entries = new ArrayList<>();
-            for (Object metadata : devices) {
+        Map<String, DeviceEntry> uniquePhysicalDevices = new LinkedHashMap<>();
+        for (Object metadata : devices) {
+            try {
                 DeviceProfile profile = OpenClAccess.readProfile(metadata);
-                entries.add(new DeviceEntry(metadata, profile));
                 System.out.println("[PlainCraft OpenCL GPU Selector] Candidate: " + profile.describe());
-            }
-
-            Map<String, DeviceEntry> uniquePhysicalDevices = new LinkedHashMap<>();
-            for (DeviceEntry entry : entries) {
-                DeviceProfile profile = entry.profile();
-                if (profile.virtualOrSoftware()) {
-                    System.out.println("[PlainCraft OpenCL GPU Selector] Excluded virtual/software device: "
-                            + profile.name() + ".");
+                if (!OpenCLPolicy.CURRENT.accepts(profile)) {
+                    System.out.println("[PlainCraft OpenCL GPU Selector] Excluded " + profile.name()
+                            + " for policy " + OpenCLPolicy.CURRENT.mode());
                     continue;
                 }
                 DeviceEntry previous = uniquePhysicalDevices.get(profile.uuid());
                 if (previous == null || compareProfiles(profile, previous.profile()) > 0) {
-                    uniquePhysicalDevices.put(profile.uuid(), entry);
+                    uniquePhysicalDevices.put(profile.uuid(), new DeviceEntry(metadata, profile));
                 }
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+                System.err.println("[PlainCraft OpenCL GPU Selector] Skipping unreadable device: " + failure);
             }
-
-            List<DeviceEntry> physicalDevices = new ArrayList<>(uniquePhysicalDevices.values());
-            int selectedIndex = selectPreferredProfileIndex(
-                    physicalDevices.stream().map(DeviceEntry::profile).toList());
-            if (selectedIndex < 0) {
-                System.out.println("[PlainCraft OpenCL GPU Selector] No physical GPU remained after filtering; "
-                        + "C2ME's compatibility fallback will decide whether startup can continue.");
-                return List.of();
-            }
-
-            DeviceEntry selected = physicalDevices.get(selectedIndex);
-            String mode = selected.profile().integrated() ? "integrated-fallback" : "discrete-primary";
-            System.out.println("[PlainCraft OpenCL GPU Selector] Selected " + mode + " device: "
-                    + selected.profile().describe() + "; excluded=" + (devices.size() - 1) + ".");
-            return List.of(selected.metadata());
-        } catch (Throwable throwable) {
-            System.err.println("[PlainCraft OpenCL GPU Selector] Device classification failed; preserving C2ME's "
-                    + "enumerated device list. Cause: " + throwable);
-            return devices;
         }
-    }
 
-    public static void removeVirtualOrSoftwareDevices(List<?> devices) {
-        if (devices == null || devices.isEmpty()) {
-            return;
+        List<DeviceEntry> physicalDevices = List.copyOf(uniquePhysicalDevices.values());
+        int selectedIndex = selectPreferredProfileIndex(
+                physicalDevices.stream().map(DeviceEntry::profile).toList());
+        if (selectedIndex < 0) {
+            System.out.println("[PlainCraft OpenCL GPU Selector] No eligible GPU, using parallel CPU generation.");
+            return List.of();
         }
-        try {
-            List<Object> rejected = new ArrayList<>();
-            for (Object metadata : devices) {
-                DeviceProfile profile = OpenClAccess.readProfile(metadata);
-                if (profile.virtualOrSoftware()) {
-                    rejected.add(metadata);
-                    System.out.println("[PlainCraft OpenCL GPU Selector] Removed virtual/software device before "
-                            + "C2ME prioritization: " + profile.describe() + ".");
-                }
-            }
-            if (!rejected.isEmpty()) {
-                devices.removeAll(rejected);
-            }
-        } catch (Throwable throwable) {
-            System.err.println("[PlainCraft OpenCL GPU Selector] Pre-prioritization virtual-device filtering "
-                    + "failed; C2ME will keep its original device list. Cause: " + throwable);
-        }
+
+        DeviceEntry selected = physicalDevices.get(selectedIndex);
+        String mode = selected.profile().integrated() ? "integrated-fallback" : "discrete-primary";
+        System.out.println("[PlainCraft OpenCL GPU Selector] Selected " + mode + " device: "
+                + selected.profile().describe() + "; excluded=" + (devices.size() - 1) + ".");
+        return List.of(selected.metadata());
     }
 
     @SuppressWarnings("unchecked")
@@ -179,6 +150,14 @@ public final class IntegratedGpuPolicy {
         return normalized.contains("virtual")
                 || normalized.contains("remote")
                 || normalized.contains("microsoft basic")
+                || normalized.contains("indirect display")
+                || normalized.contains("dummy display")
+                || normalized.contains("gameviewer")
+                || normalized.contains("parsec")
+                || normalized.contains("miracast")
+                || normalized.contains("softpipe")
+                || normalized.contains("gdi generic")
+                || normalized.contains("software adapter")
                 || normalized.contains("swiftshader")
                 || normalized.contains("llvmpipe")
                 || normalized.contains("software rasterizer")

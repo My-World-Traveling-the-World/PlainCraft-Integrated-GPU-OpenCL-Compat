@@ -2,11 +2,11 @@
 
 # PlainCraft OpenCL GPU Selector
 
-**面向 Minecraft 1.21.1 的 C2ME OpenCL 确定性 GPU 设备选择与核显兜底兼容模组**
+**面向 Minecraft 1.21.1 的 C2ME OpenCL 设备选择与多线程 CPU 回退模组**
 
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-5D8731?style=flat-square)
 ![Loader](https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat-square)
-![Java](https://img.shields.io/badge/Java-25%2B%20(Runtime)-ED8B00?style=flat-square)
+![Java](https://img.shields.io/badge/Java-21%2B%20(OpenCL%2025%2B)-ED8B00?style=flat-square)
 ![Type](https://img.shields.io/badge/Type-Mixin-4A6FA5?style=flat-square)
 ![License](https://img.shields.io/badge/License-未声明-7A7A7A?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat?style=flat-square)](https://github.com/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat/stargazers)
@@ -18,83 +18,31 @@
 
 ## 简介
 
-`plaincraft_integrated_gpu_opencl_compat`（`0.2.0-local`）是针对 `c2me-opts-accel-opencl` 的 Fabric 兼容插件，用于在双显卡、核显平台或存在虚拟显示驱动的环境下，提供**独显优先、核显兜底、拒绝 CPU/虚拟 OpenCL 设备**的确定性设备选择策略，同时不接管任务并发数、队列优先级或批处理大小（交由 PlainCraft AutoTune / C2ME 各自处理）。
+`plaincraft_integrated_gpu_opencl_compat`（`0.3.0-local`）对接 PlainCraft AutoTune 的计算偏好。配置保存在 `config/plaincraft-autotune.json`，修改 `computePreference` 后重启游戏生效。CPU 路径使用 C2ME 的区块调度和普通世界生成，线程数仍由 C2ME 与 AutoTune 管理。
 
----
+| 偏好 | 设备策略 |
+|---|---|
+| `auto` 自动 | AutoTune 先判断硬件和可用内存。枚举时再次排除核显、显存 ≤ 3072 MiB、低端型号和虚拟设备。 |
+| `gpu` GPU 优先 | 尝试物理独显，其次核显。只放行 `SLOW_AMD_AM5_IGPU_GFX1036` 和 `SLOW_INTEL_IGPU_ARL_S` 两个慢速标记，保留驱动故障黑名单。 |
+| `cpu` CPU 优先 | 在 OpenCL 模块准备 Mixin 前关闭该模块，直接使用 C2ME 多线程生成。 |
+
+AutoTune 关闭时按原选择器的独显优先、核显兜底规则选卡。缺少 AutoTune 时按实际 OpenCL 设备类型和显存筛选。`c2me.toml` 的 `[openclAccel]` 下 `enabled = false` 或 `allowGPUDevices = false` 均优先于 GPU 偏好。选择器只在当前进程内调整策略，保留用户配置文件。所有模式均排除 CPU OpenCL、专用加速器、软件及虚拟设备。
 
 ## 工作原理
 
-模组通过 3 个 `remap = false` 的 Mixin（[`plaincraft_integrated_gpu_opencl_compat.mixins.json`](src/main/resources/plaincraft_integrated_gpu_opencl_compat.mixins.json)）作用于 C2ME OpenCL 模块内部类：
+1. C2ME `ModuleMixinPlugin.onLoad` 在 Fabric `preLaunch` 前加载了 OpenCL 的 `Config`。[`OpenCLMixinPlugin`](src/main/java/local/plaincraft/integratedgpu/OpenCLMixinPlugin.java) 在 Mixin 配置准备阶段以优先级 100 读取 `HardwareCompatibility.openclPolicy()`，仅控制 `c2me-opts-accel-opencl` 插件的 `isEnabled`。缺少 OpenCL 模块时跳过所有相关 Mixin。
+2. [`IntegratedGpuPolicy`](src/main/java/local/plaincraft/integratedgpu/IntegratedGpuPolicy.java) 对 C2ME 通过 UUID 名单和驱动检查后的候选设备逐个读取信息，剔除读取失败的设备。按 `deviceUUID` 去重后优先选择独显，同类优先选 `memoryMiB * 1_000_000 + computeUnits * clockMhz * 1_000` 得分最高的设备。
+3. 选择器在 C2ME 合并到 `MinecraftServer` 和 `ChunkMap` 的处理器中启用 `allowIncompatibilityFallback`。OpenCL 库缺失、设备枚举为空、打开驱动失败或世界代码生成异常时，C2ME 将空上下文交给常规 CPU 生成路径。
+4. [`OpenCLRuntime`](src/main/java/local/plaincraft/integratedgpu/OpenCLRuntime.java) 仅向结构高度缓存和生物群系批任务提供已经编译成功的世界上下文。编译期间和编译失败的维度走 CPU，其他维度可继续使用 GPU。关闭世界时 C2ME 仍可释放原始上下文。
+5. 高度缓存或批任务的异步执行出现异常后，后续提交转到 CPU，重启后重新探测。取消任务会保留 GPU。已提交任务可能已经写入区块，其异常交给 C2ME 原有处理流程，避免重放造成重复写入。原生驱动进程崩溃、永久挂起和已中断的区块任务超出此机制的恢复范围。
 
-1. **自动策略固化（`C2MEOpenCLConfigMixin`）**
-   在 `com.ishland.c2me.opts.accel.opencl.common.Config` 静态初始化结束时强制设定：
-   - `allowGPUDevices = true`、`allowIncompatibilityFallback = true`、`useDevicePrioritization = true`
-   - `allowCPUDevices = false`、`allowAcceleratorDevices = false`、`disableBuiltinDeviceBlocklist = false`
-2. **精细化黑名单放行（`OpenCLBlocklistsMixin`）**
-   在 `Blocklists.getBlockListReasons` 返回时调用 `IntegratedGpuPolicy.filterBlocklistReasons`：
-   - 仅放行 `SLOW_AMD_AM5_IGPU_GFX1036` 与 `SLOW_INTEL_IGPU_ARL_S` 两类慢速核显屏蔽原因。
-   - **完整保留**诸如 AMD GCN 破损驱动（`BROKEN_DRIVER_*`）、Rusticl 异常黑名单等致命兼容性拦截。
-3. **虚拟设备剔除与主备选卡（`OpenCLDeviceSelectionMixin` + `IntegratedGpuPolicy`）**
-   在 `OpenCLDeviceLocator.postprocessDeviceList` 的 `HEAD` 与 `TAIL` 阶段分别执行：
-   - 反射调用 C2ME `CLUtil` 读取设备的 `CL_DEVICE_VENDOR`、`CL_DEVICE_NAME`、`CL_DEVICE_HOST_UNIFIED_MEMORY`、`CL_DEVICE_GLOBAL_MEM_SIZE`、`CL_DEVICE_MAX_COMPUTE_UNITS` 与 `CL_DEVICE_MAX_CLOCK_FREQUENCY`。
-   - 剔除名称/厂商包含 `virtual`、`remote`、`microsoft basic`、`swiftshader`、`llvmpipe`、`software rasterizer`、`portable computing language`、`pocl` 的虚拟或软件设备。
-   - 按 `deviceUUID` 去重后，若存在物理独显则仅保留得分最高的独显（`discrete-primary`）；若无独显则回退保留得分最高的物理核显（`integrated-fallback`）。
-   - 评分公式：`memoryMiB * 1_000_000L + computeUnits * clockMhz * 1_000L`（相同时按设备名排序）。
+进程内诊断属性 `plaincraft.opencl.status` 取 `pending`（等待首次枚举）、`cpu`（暂用 CPU 或已禁用）、`gpu`（至少一个维度使用 GPU）。每个维度的编译结果以 C2ME 日志为准。
 
-```mermaid
-flowchart LR
-    A["OpenCL 枚举候选设备"] --> B["移除虚拟 / 软件适配器"]
-    B --> C{"Blocklists 过滤"}
-    C -- "仅放行 gfx1036 / ARL-S 慢速标记" --> D["保留致命驱动与 Rusticl 黑名单"]
-    D --> E{"存在物理独显?"}
-    E -- "是" --> F["选择最高分独显 (discrete-primary)"]
-    E -- "否" --> G{"存在物理核显?"}
-    G -- "是" --> H["选择最高分核显 (integrated-fallback)"]
-    G -- "否" --> I["返回空列表交由 C2ME 兼容回退"]
-```
+## 运行环境与构建
 
----
-
-## 运行环境与依赖
-
-依据 [`src/main/resources/fabric.mod.json`](src/main/resources/fabric.mod.json)：
-
-| 项目 | 要求 | 说明 |
-|---|---|---|
-| **Minecraft** | `1.21.1` | — |
-| **Fabric Loader** | `>=0.19.3` | — |
-| **Java** | `>=25`（运行期声明） | `fabric.mod.json` 显式声明 `"java": ">=25"`，以匹配当前 C2ME OpenCL 模块的 Java 25 运行时要求；Gradle 编译字节码目标为 `Java 21` |
-| **前置依赖（Depends）** | `c2me-opts-accel-opencl: *` | 必填 |
-| **互斥冲突（Breaks）** | `plaincraft_legacy_gpu_compat: *` | **不可**与 `plaincraft-legacy-gpu-compat` 同时安装 |
-
-> 本模组**不使用**独立配置文件或 JVM `-D` 系统属性；运行时会在标准输出打印 `[PlainCraft OpenCL GPU Selector]` 日志，包含每个候选设备画像、剔除的虚拟设备及最终选型结果。
-
----
-
-## 构建与验证
-
-标准 Fabric Loom Gradle 工程：
-
-```powershell
-# 运行包含策略冒烟测试（IntegratedGpuPolicySmokeTest）在内的完整检查与构建
-.\gradlew.bat check build
-```
-
-仅运行策略单元测试：
-
-```powershell
-.\gradlew.bat policySmokeTest
-```
-
-输出产物位于 `build/libs/`。
-
----
-
-## 已知限制
-
-1. **Java 25 运行期强制要求**：`fabric.mod.json` 声明 `"java": ">=25"`，在 Java 21 运行时启动将被 Fabric Loader 拒绝加载。
-2. **对 C2ME 内部类名的反射与 Mixin 耦合**：依赖 `com.ishland.c2me.opts.accel.opencl.common` 下的 `Config`、`Blocklists`、`OpenCLDeviceLocator` 与 `CLUtil` 类及方法签名；C2ME OpenCL 模块大版本重构时需同步核对目标签名。
-3. **核显/独显识别启发式**：除 `CL_DEVICE_HOST_UNIFIED_MEMORY` 外，还基于厂商与设备名称关键字（如 `intel arc`、`radeon rx`、`intel uhd`、`gfx1036` 等）辅助分类。
+- Minecraft 1.21.1、Fabric Loader ≥ 0.19.3、Java ≥ 21。独立 `c2me-opts-accel-opencl` 0.4.0-alpha.0.27 模块本身要求 Java ≥ 25。
+- 与 `plaincraft_legacy_gpu_compat` 互斥。目标 C2ME 版本升级时须复核 Mixin 的 `isEnabled`、`allowIncompatibilityFallback` 字段、设备枚举方法、世界上下文和任务签名。
+- 使用 Java 21 和 Gradle 9.4.1 运行 `gradle check build`，输出位于 `build/libs/`。`gradle policySmokeTest` 单独运行策略、合并处理器及异步故障回退测试。
 
 ---
 

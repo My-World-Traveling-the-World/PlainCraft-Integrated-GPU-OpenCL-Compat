@@ -1,11 +1,15 @@
 {
   "required": true,
   "package": "local.plaincraft.integratedgpu.mixin",
+  "priority": 100,
+  "plugin": "local.plaincraft.integratedgpu.OpenCLMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "C2MEOpenCLConfigMixin",
+    "OpenCLFallbackMixin",
     "OpenCLBlocklistsMixin",
-    "OpenCLDeviceSelectionMixin"
+    "OpenCLDeviceSelectionMixin",
+    "OpenCLWorldMixin",
+    "OpenCLTaskMixin"
   ],
   "injectors": {
     "defaultRequire": 1
