@@ -1,20 +1,8 @@
-<div align="center">
+# ![云游四海 · 显卡选择与回退 · OPENCL DEVICE SELECTOR](docs/plaincraft-cover.png)
 
-# PlainCraft OpenCL GPU Selector
+**[云游四海](https://github.com/My-World-Traveling-the-World)**　·　Minecraft 1.21.1　·　Fabric　·　Java 21　·　`0.3.0-local`
 
-**面向 Minecraft 1.21.1 的 C2ME OpenCL 设备选择与多线程 CPU 回退模组**
-
-![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-5D8731?style=flat-square)
-![Loader](https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat-square)
-![Java](https://img.shields.io/badge/Java-21%2B%20(OpenCL%2025%2B)-ED8B00?style=flat-square)
-![Type](https://img.shields.io/badge/Type-Mixin-4A6FA5?style=flat-square)
-![License](https://img.shields.io/badge/License-未声明-7A7A7A?style=flat-square)
-[![GitHub Stars](https://img.shields.io/github/stars/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat?style=flat-square)](https://github.com/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat/stargazers)
-[![GitHub Issues](https://img.shields.io/github/issues/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat?style=flat-square)](https://github.com/My-World-Traveling-the-World/PlainCraft-Integrated-GPU-OpenCL-Compat/issues)
-
-</div>
-
----
+多显卡电脑可通过 AutoTune 指定计算偏好。启动时核对实际可用的 OpenCL 设备，设备初始化失败时继续使用 C2ME 的 CPU 多线程生成。
 
 ## 简介
 
@@ -49,12 +37,7 @@ AutoTune 关闭时按原选择器的独显优先、核显兜底规则选卡。�
 ## 许可证
 
 `未声明`（`src/main/resources/fabric.mod.json` 中未包含 `license` 字段，仓库内无 `LICENSE` 文件）。
+
 ---
 
-## 🧩 云游四海生态
-
-本项目属于 **[云游四海（PlainCraft）](https://github.com/My-World-Traveling-the-World)** Minecraft 1.21.1 Fabric 开源模组生态：
-
-- 🌏 **[云游四海组织主页](https://github.com/My-World-Traveling-the-World)** — 全生态 44 个公开模组/组件索引与世界生成架构总览
-- 🔌 **[PlainCraft-Worldgen-API](https://github.com/My-World-Traveling-the-World/PlainCraft-Worldgen-API)** — 公共世界生成与负载协同前置契约（`roadweaver_api`）
-- 🌊 **[Streams-Reflowing](https://github.com/My-World-Traveling-the-World/Streams-Reflowing)** → 🏯 **[PlainCraft-Great-Wall](https://github.com/My-World-Traveling-the-World/PlainCraft-Great-Wall)** → 🛤️ **[Roadweaver-Remastered](https://github.com/My-World-Traveling-the-World/Roadweaver-Remastered)** — 主世界严格串行生成核心三部曲
+[云游四海主页](https://github.com/My-World-Traveling-the-World)　·　[公开项目目录](https://github.com/My-World-Traveling-the-World/.github/blob/main/README.md)
